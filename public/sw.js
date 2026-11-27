@@ -1,12 +1,12 @@
 /* ============================================================
-   Mother Mary Primary School Limited – Service Worker
+   Smart Attendance System - Service Worker
    Handles: Asset caching, offline fallback, background sync
    for attendance scans & payment records queued offline.
    ============================================================ */
 
-   const CACHE_VERSION = 'mmps-cache-v1';
-   const RUNTIME_CACHE = 'mmps-runtime-v1';
-   const SYNC_QUEUE_STORE = 'mmps-sync-queue';
+   const CACHE_VERSION = 'smart-attendance-cache-v1';
+   const RUNTIME_CACHE = 'smart-attendance-runtime-v1';
+   const SYNC_QUEUE_STORE = 'smart-attendance-sync-queue';
    
    // Core shell assets that must be available offline immediately
    const PRECACHE_ASSETS = [
@@ -52,15 +52,12 @@
    
    // ============================================================
    // 3. FETCH — Smart caching strategy
-   //    - Navigation requests: network-first with offline fallback
-   //    - Static assets (JS/CSS/images): cache-first
-   //    - Firestore / Google APIs: always network, never cached
    // ============================================================
    self.addEventListener('fetch', (event) => {
      const { request } = event;
      const url = new URL(request.url);
    
-     // Skip non-GET requests (POST/PUT to Firestore must go straight to network)
+     // Skip non-GET requests
      if (request.method !== 'GET') return;
    
      // Skip Firebase / Firestore / Google APIs — always live
@@ -97,7 +94,6 @@
          if (cached) return cached;
          return fetch(request)
            .then((response) => {
-             // Only cache valid same-origin or CDN responses
              if (!response || response.status !== 200 || response.type === 'opaque') {
                return response;
              }
@@ -111,11 +107,7 @@
    });
    
    // ============================================================
-   // 4. BACKGROUND SYNC — Queue attendance/payment writes offline
-   //    The main app can call:
-   //      navigator.serviceWorker.ready.then(reg =>
-   //        reg.sync.register('sync-attendance'))
-   //    when it detects a scan/record made while offline.
+   // 4. BACKGROUND SYNC
    // ============================================================
    self.addEventListener('sync', (event) => {
      if (event.tag === 'sync-attendance') {
@@ -126,13 +118,11 @@
      }
    });
    
-   // Simple in-memory queue (falls back to IndexedDB persistence inside app layer)
    const pendingQueue = {
      attendance: [],
      payments: [],
    };
    
-   // App-side code posts a message to add to the queue when offline
    self.addEventListener('message', (event) => {
      const { type, payload, queue } = event.data || {};
      if (type === 'QUEUE_RECORD') {
@@ -146,13 +136,9 @@
      }
    });
    
-   // When back online, sync event fires and this flushes the queue
    async function flushQueue(queueName) {
      const items = pendingQueue[queueName] || [];
      console.log(`[SW] Flushing ${items.length} queued ${queueName} records…`);
-     // The actual Firestore write is handled by the app when it reconnects,
-     // since Firestore SDK already has its own offline persistence.
-     // We simply notify all open clients to push the queue.
      const allClients = await self.clients.matchAll({ includeUncontrolled: true });
      allClients.forEach((client) => {
        client.postMessage({
@@ -165,14 +151,14 @@
    }
    
    // ============================================================
-   // 5. PUSH NOTIFICATIONS (optional groundwork)
+   // 5. PUSH NOTIFICATIONS
    // ============================================================
    self.addEventListener('push', (event) => {
      if (!event.data) return;
      try {
        const data = event.data.json();
        event.waitUntil(
-         self.registration.showNotification(data.title || 'MMPS Portal', {
+         self.registration.showNotification(data.title || 'Smart Attendance', {
            body: data.body || '',
            icon: './icon-192.png',
            badge: './icon-192.png',
